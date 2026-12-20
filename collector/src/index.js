@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
+import { mkdir, writeFile } from "node:fs/promises";
 
 const MAX_URLS = 25;
 const MIN_DELAY_MS = 4000;
@@ -19,7 +20,13 @@ if (urls.length === 0) throw new Error("Provide at least one Royal Road fiction 
 if (urls.length > MAX_URLS) throw new Error(`Maximum ${MAX_URLS} URLs per run; received ${urls.length}.`);
 
 function normalizeFictionUrl(value) {
-  const url = new URL(value);
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`Invalid URL: ${value}`);
+  }
+
   if (!["royalroad.com", "www.royalroad.com"].includes(url.hostname) ||
       !/^\/fiction\/\d+(?:\/|$)/i.test(url.pathname)) {
     throw new Error(`Unsupported URL: ${value}`);
@@ -124,6 +131,8 @@ let created = 0;
 let updated = 0;
 let failed = 0;
 let browser;
+const records = [];
+const errors = [];
 
 try {
   browser = await chromium.launch({ headless: true });
@@ -134,16 +143,19 @@ try {
   const page = await context.newPage();
 
   for (let index = 0; index < urls.length; index += 1) {
-    const url = normalizeFictionUrl(urls[index]);
+    let url = urls[index];
     try {
+      url = normalizeFictionUrl(urls[index]);
       const { novel, metrics } = await scrapeOne(page, url);
 
-      const { data: existing } = await supabase
+      const { data: existing, error: lookupError } = await supabase
         .from("novels")
         .select("id")
         .eq("user_id", USER_ID)
         .eq("fiction_url", url)
         .maybeSingle();
+
+      if (lookupError) throw lookupError;
 
       const { data: savedNovel, error: novelError } = await supabase
         .from("novels")
@@ -162,6 +174,7 @@ try {
         favorites: metrics.favorites,
         rating: metrics.rating,
         rating_count: metrics.rating_count,
+        review_count: null,
         pages: metrics.pages,
         chapters: metrics.chapters,
       };
@@ -169,6 +182,8 @@ try {
         .filter(([, value]) => value === null)
         .map(([key]) => key);
       const hasAnyMetric = Object.values(metricValues).some((value) => value !== null);
+      const collectedAt = new Date().toISOString();
+      const collectionStatus = !hasAnyMetric ? "failed" : missingFields.length ? "partial" : "success";
 
       const { error: snapshotError } = await supabase.from("metric_snapshots").insert({
         user_id: USER_ID,
@@ -176,20 +191,30 @@ try {
         source_type: "playwright",
         source_reference: url,
         ...metricValues,
-        collection_status: !hasAnyMetric ? "failed" : missingFields.length ? "partial" : "success",
+        collection_status: collectionStatus,
         missing_fields: missingFields,
-        raw_data: { collector: "royalr-playwright", collected_at: new Date().toISOString() },
+        raw_data: { collector: "royalr-playwright", collected_at: collectedAt },
       });
       if (snapshotError) throw snapshotError;
 
       if (existing?.id) updated += 1;
       else created += 1;
+
+      records.push({
+        novel,
+        metrics: metricValues,
+        collection_status: collectionStatus,
+        missing_fields: missingFields,
+        collected_at: collectedAt,
+      });
       console.log(`[${index + 1}/${urls.length}] Saved: ${novel.title} (${missingFields.length} missing fields)`);
     } catch (error) {
       failed += 1;
       const message = error instanceof Error ? error.message : String(error);
+      errors.push({ input: urls[index], normalized_url: url, message });
       console.error(`[${index + 1}/${urls.length}] Failed: ${url}: ${message}`);
-      await supabase.from("ingestion_run_errors").insert({
+
+      const { error: logError } = await supabase.from("ingestion_run_errors").insert({
         user_id: USER_ID,
         run_id: run.id,
         row_number: index + 1,
@@ -197,6 +222,8 @@ try {
         error_code: "COLLECTION_FAILED",
         error_message: message.slice(0, 1000),
       });
+      if (logError) console.error("Could not save ingestion error:", logError.message);
+
       if (/challenge|CAPTCHA|HTTP 403|HTTP 429/i.test(message)) break;
     }
 
@@ -209,16 +236,31 @@ try {
   await context.close();
 } finally {
   if (browser) await browser.close().catch(() => {});
-  const failures = failed;
-  const status = failures === 0 ? "completed" : (created + updated > 0 ? "completed_with_errors" : "failed");
+  const status = failed === 0 ? "completed" : (created + updated > 0 ? "completed_with_errors" : "failed");
+  const finishedAt = new Date().toISOString();
+
   const { error: finishError } = await supabase.from("ingestion_runs").update({
-    finished_at: new Date().toISOString(),
+    finished_at: finishedAt,
     records_created: created,
     records_updated: updated,
     records_skipped: 0,
-    failures,
+    failures: failed,
     run_status: status,
   }).eq("id", run.id);
   if (finishError) console.error("Could not finalize ingestion run:", finishError.message);
-  console.log(JSON.stringify({ run_id: run.id, requested: urls.length, created, updated, failed, status }));
+
+  await mkdir("output", { recursive: true });
+  const outputPath = `output/royalroad-stats-${finishedAt.replace(/[:.]/g, "-")}.json`;
+  const exportData = {
+    schema_version: 1,
+    source: "Royal Road public fiction statistics",
+    generated_at: finishedAt,
+    ingestion_run_id: run.id,
+    summary: { requested: urls.length, created, updated, failed, status },
+    records,
+    errors,
+  };
+  await writeFile(outputPath, JSON.stringify(exportData, null, 2), "utf8");
+  console.log(`JSON export written to ${outputPath}`);
+  console.log(JSON.stringify(exportData.summary));
 }
