@@ -406,9 +406,18 @@ export default function App() {
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
         body: JSON.stringify({ mode: 'diagnose_tls' }),
       })
-      setTlsDiagnostic(await response.json())
+      const result = await response.json()
+      setTlsDiagnostic({
+        ok: Boolean(result.ok && !result.challenge && result.status >= 200 && result.status < 300),
+        message: result.challenge || result.protection === 'cloudflare_challenge' || result.status === 403
+          ? 'Request failed due to Cloudflare protection.'
+          : result.ok
+            ? 'Connection successful.'
+            : result.error || 'Scraper test failed.',
+        tls_version: result.tls_version || null,
+      })
     } catch (error) {
-      setTlsDiagnostic({ ok: false, error: error instanceof Error ? error.message : 'TLS diagnostic request failed.' })
+      setTlsDiagnostic({ ok: false, message: 'Scraper test failed. Please try again.' })
     } finally {
       setTlsBusy(false)
     }
@@ -711,12 +720,15 @@ export default function App() {
                 <ul className="scrape-checklist"><li>Fiction title and author, when available</li><li>Publication date, genre and chapter data</li><li>Visible views, followers, favorites and rating</li><li>Timestamped snapshots for historical comparison</li></ul>
               </div>
               <div className="panel scrape-warning">
-                <h2>TLS 1.3 test</h2>
+                <h2>Scraper test</h2>
                 <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsDiagnostic()}>{tlsBusy ? 'Testing…' : 'Test scraper'}</button>
-                {tlsDiagnostic && <pre className="tls-diagnostic">{JSON.stringify(tlsDiagnostic)}</pre>}
+                {tlsDiagnostic && <div className={`tls-diagnostic ${tlsDiagnostic.ok ? 'success' : 'error'}`}>
+                  <span>{tlsDiagnostic.message}</span>
+                  {tlsDiagnostic.ok && tlsDiagnostic.tls_version && <small>{tlsDiagnostic.tls_version}</small>}
+                </div>}
               </div>
               <div className="panel">
-                <h2>Manual data import</h2><p className="muted">If Royal Road blocks collection, use the existing CSV importer with data you have gathered yourself.</p>
+                <h2>Manual data import</h2><p className="muted">Import a CSV or JSON file to add novels and metrics.</p>
                 <button className="secondary full" onClick={() => { setTab('import'); setImportError(''); }}>Open file importer <ChevronRight size={15}/></button>
               </div>
             </aside>
