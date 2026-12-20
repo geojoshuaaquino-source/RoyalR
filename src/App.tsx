@@ -70,6 +70,8 @@ export default function App() {
   const [scrapeProgress, setScrapeProgress] = useState({ done: 0, total: 0 })
   const [watchScraped, setWatchScraped] = useState(false)
   const [notice, setNotice] = useState('')
+  const [tlsDiagnostic, setTlsDiagnostic] = useState<any>(null)
+  const [tlsBusy, setTlsBusy] = useState(false)
 
   useEffect(() => {
     if (!supabaseConfigured) return
@@ -395,6 +397,23 @@ export default function App() {
     setDiscoverBusy(false)
   }
 
+  async function runTlsDiagnostic() {
+    if (!session?.access_token || tlsBusy) return
+    setTlsBusy(true); setTlsDiagnostic(null); setImportError('')
+    try {
+      const response = await fetch('/api/royalroad', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ mode: 'diagnose_tls' }),
+      })
+      setTlsDiagnostic(await response.json())
+    } catch (error) {
+      setTlsDiagnostic({ ok: false, error: error instanceof Error ? error.message : 'TLS diagnostic request failed.' })
+    } finally {
+      setTlsBusy(false)
+    }
+  }
+
   async function fetchRandomNovels() {
     if (!session?.access_token || randomBusy || discoverBusy || scrapeBusy) return
     const pageLimit = Math.max(1, Math.min(20, Math.floor(Number(randomPages) || 1)))
@@ -693,8 +712,10 @@ export default function App() {
                 <ul className="scrape-checklist"><li>Fiction title and author, when available</li><li>Publication date, genre and chapter data</li><li>Visible views, followers, favorites and rating</li><li>Timestamped snapshots for historical comparison</li></ul>
               </div>
               <div className="panel scrape-warning">
-                <h2><ShieldCheck size={17}/> Access limitation</h2>
-                <p>Royal Road may return HTTP 403 or 429 to server requests. A deployment being online does not mean Royal Road will allow the request. No access-control bypass is attempted.</p>
+                <h2><ShieldCheck size={17}/> Access diagnostics</h2>
+                <p>Inspect the TLS connection, certificate, negotiated protocol and Royal Road HTTP response. Diagnostic only: no browser fingerprint spoofing or challenge bypass.</p>
+                <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsDiagnostic()}>{tlsBusy ? 'Testing TLS connection…' : 'Run TLS diagnostics'}</button>
+                {tlsDiagnostic && <pre className="tls-diagnostic">{JSON.stringify(tlsDiagnostic, null, 2)}</pre>}
               </div>
               <div className="panel">
                 <h2>Manual data import</h2><p className="muted">If Royal Road blocks collection, use the existing CSV importer with data you have gathered yourself.</p>
