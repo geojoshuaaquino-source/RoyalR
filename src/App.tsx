@@ -414,6 +414,23 @@ export default function App() {
     }
   }
 
+  async function runTlsHttpDiagnostic() {
+    if (!session?.access_token || tlsBusy) return
+    setTlsBusy(true); setTlsDiagnostic(null); setImportError('')
+    try {
+      const response = await fetch('/api/royalroad', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+        body: JSON.stringify({ mode: 'diagnose_tls_http' }),
+      })
+      setTlsDiagnostic(await response.json())
+    } catch (error) {
+      setTlsDiagnostic({ ok: false, error: error instanceof Error ? error.message : 'TLS-configured HTTP test failed.' })
+    } finally {
+      setTlsBusy(false)
+    }
+  }
+
   async function fetchRandomNovels() {
     if (!session?.access_token || randomBusy || discoverBusy || scrapeBusy) return
     const pageLimit = Math.max(1, Math.min(20, Math.floor(Number(randomPages) || 1)))
@@ -715,6 +732,7 @@ export default function App() {
                 <h2><ShieldCheck size={17}/> Access diagnostics</h2>
                 <p>Inspect the TLS connection, certificate, negotiated protocol and Royal Road HTTP response. Diagnostic only: no browser fingerprint spoofing or challenge bypass.</p>
                 <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsDiagnostic()}>{tlsBusy ? 'Testing TLS connection…' : 'Run TLS diagnostics'}</button>
+                <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsHttpDiagnostic()}>{tlsBusy ? 'Testing…' : 'Test TLS 1.3 scraper request'}</button>
                 {tlsDiagnostic && <pre className="tls-diagnostic">{JSON.stringify(tlsDiagnostic, null, 2)}</pre>}
               </div>
               <div className="panel">
