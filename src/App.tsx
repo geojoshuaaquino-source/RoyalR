@@ -61,6 +61,10 @@ export default function App() {
   const [watchImported, setWatchImported] = useState(false)
   const [scrapeInput, setScrapeInput] = useState('')
   const [latestPage, setLatestPage] = useState('1')
+  const [randomPages, setRandomPages] = useState('5')
+  const [randomQuantity, setRandomQuantity] = useState('10')
+  const [randomBusy, setRandomBusy] = useState(false)
+  const [randomSummary, setRandomSummary] = useState('')
   const [discoverBusy, setDiscoverBusy] = useState(false)
   const [scrapeBusy, setScrapeBusy] = useState(false)
   const [scrapeProgress, setScrapeProgress] = useState({ done: 0, total: 0 })
@@ -391,6 +395,50 @@ export default function App() {
     setDiscoverBusy(false)
   }
 
+  async function fetchRandomNovels() {
+    if (!session?.access_token || randomBusy || discoverBusy || scrapeBusy) return
+    const pageLimit = Math.max(1, Math.min(20, Math.floor(Number(randomPages) || 1)))
+    const wanted = Math.max(1, Math.min(100, Math.floor(Number(randomQuantity) || 1)))
+    setRandomBusy(true); setImportError(''); setRandomSummary(''); setNotice('')
+    try {
+      const knownIds = new Set(novels.map(n => n.fiction_url.match(/\\/fiction\\/(\\d+)/i)?.[1]).filter(Boolean))
+      const queuedIds = new Set(scrapeInput.split(/[\\s,]+/).map(value => value.match(/\\/fiction\\/(\\d+)/i)?.[1]).filter(Boolean))
+      const candidates = new Map<string, { url: string; title: string | null }>()
+      for (let page = 1; page <= pageLimit; page++) {
+        const response = await fetch('/api/royalroad', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
+          body: JSON.stringify({ mode: 'discover_latest_updates', page }),
+        })
+        const result = await response.json()
+        if (!response.ok || !result.ok) throw new Error(result.error || ('Could not read Latest Updates page ' + page + '.'))
+        for (const item of result.fictions || []) {
+          const id = String(item.url || '').match(/\\/fiction\\/(\\d+)/i)?.[1]
+          if (!id || knownIds.has(id) || queuedIds.has(id)) continue
+          candidates.set(id, item)
+        }
+        if (page < pageLimit) await new Promise(resolve => setTimeout(resolve, 900))
+      }
+      const pool = [...candidates.values()]
+      for (let i = pool.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[pool[i], pool[j]] = [pool[j], pool[i]]
+      }
+      const selected = pool.slice(0, wanted)
+      if (!selected.length) {
+        setRandomSummary('No new candidates found across ' + pageLimit + ' Latest Updates page(s). Your catalogue and current queue were excluded.')
+      } else {
+        const urls = selected.map(item => item.url)
+        setScrapeInput(old => [...new Set([...old.split(/[\\s,]+/).filter(Boolean), ...urls])].join('\\n'))
+        setRandomSummary('Selected ' + selected.length + ' random novel(s) from ' + pool.length + ' eligible candidates across ' + pageLimit + ' page(s).' + (selected.length < wanted ? ' Only ' + selected.length + ' eligible novels were available, fewer than the requested ' + wanted + '.' : ''))
+        setNotice('Random selection added to the collection queue. Review it, then start collection.')
+      }
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'Random novel discovery failed.')
+    } finally {
+      setRandomBusy(false)
+    }
+  }
   async function runScrape() {
     if (!session?.user?.id || scrapeBusy) return
     const urls = [...new Set(scrapeInput.split(/[\s,]+/).map(value => value.trim()).filter(Boolean))]
@@ -610,6 +658,16 @@ export default function App() {
             <div><span>URLs queued</span><strong>{scrapeInput.split(/[\s,]+/).filter(Boolean).length}</strong></div>
             <div><span>Batch limit</span><strong>500</strong></div>
             <div><span>Request mode</span><strong>Sequential</strong></div>
+          </div>
+          <div className="panel random-fetch-panel">
+            <div className="scrape-section-head"><div><span className="step-number">R</span><div><h2>Random novel fetcher</h2><p>Draw a random set from Royal Road Latest Updates. Novels already in your catalogue or current queue are excluded.</p></div></div></div>
+            <div className="random-fetch-controls">
+              <label>Latest Updates pages to scan<input type="number" min="1" max="20" value={randomPages} onChange={e => setRandomPages(e.target.value)} disabled={randomBusy || scrapeBusy}/><small>1–20 pages</small></label>
+              <label>Number of random novels<input type="number" min="1" max="100" value={randomQuantity} onChange={e => setRandomQuantity(e.target.value)} disabled={randomBusy || scrapeBusy}/><small>1–100 novels</small></label>
+              <button className="primary" disabled={randomBusy || scrapeBusy || discoverBusy} onClick={() => void fetchRandomNovels()}>{randomBusy ? "Finding novels…" : "Fetch random novels"}</button>
+            </div>
+            {randomSummary && <p className="random-fetch-summary">{randomSummary}</p>}
+            <p className="muted small">This selects URLs only. It does not scrape or save novels until you review the queue and press “Start collection” below.</p>
           </div>
           <div className="scrape-workspace">
             <section className="panel scrape-main">
