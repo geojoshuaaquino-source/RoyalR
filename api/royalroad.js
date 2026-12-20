@@ -297,10 +297,10 @@ export default async function handler(req, res) {
         return res.status(200).json({ ok: false, error: "Royal Road did not return a readable Latest Updates page." });
       }
       const found = new Map();
-      for (const match of html.matchAll(/<a\\b[^>]*href\\s*=\\s*["']([^"']*\\/fiction\\/\\d+(?:\\/[^"'?#]*)?(?:\\?[^"']*)?)["'][^>]*>([\\s\\S]*?)<\\/a>/gi)) {
+      for (const match of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']*\/fiction\/\d+(?:\/[^"'?#]*)?(?:\?[^"']*)?)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
         let fictionUrl;
         try { fictionUrl = new URL(decode(match[1]), "https://www.royalroad.com"); } catch { continue; }
-        if (!allowedHost(fictionUrl.hostname) || !/^\\/fiction\\/\\d+(?:\\/|$)/i.test(fictionUrl.pathname)) continue;
+        if (!allowedHost(fictionUrl.hostname) || !/^\/fiction\/\d+(?:\/|$)/i.test(fictionUrl.pathname)) continue;
         fictionUrl.search = ""; fictionUrl.hash = "";
         const canonical = "https://www.royalroad.com" + fictionUrl.pathname;
         const title = cleanText(match[2]).trim();
@@ -354,7 +354,7 @@ export default async function handler(req, res) {
     }
     const ld = jsonLd(html);
     const text = cleanText(html);
-    const title = meta(html, "og:title") || ld.name || (html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1] ? cleanText(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)[1]) : null);
+    const title = meta(html, "og:title") || ld.name || (html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ? cleanText(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)[1]) : null);
     const author = typeof ld.author === "string" ? ld.author : ld.author?.name || null;
     const description = meta(html, "og:description") || ld.description || null;
     const published = ld.datePublished || meta(html, "article:published_time") || null;
@@ -370,14 +370,14 @@ export default async function handler(req, res) {
       pages: null,
       average_views: null,
     };
-    const chapterMatch = text.match(/(Ongoing|Completed|Hiatus|Dropped|Stub)[\\s|,]+(?:[\\d,.]+\\s*)?Chapters?/i);
+    const chapterMatch = text.match(/(Ongoing|Completed|Hiatus|Dropped|Stub)[\s|,]+(?:[\d,.]+\s*)?Chapters?/i);
     const status = chapterMatch?.[1] || null;
     const hasMetrics = Object.values(metrics).some(value => value !== null);
     return res.status(200).json({
       ok: true,
       novel: {
         fiction_url: url.toString(), source_id: fictionId(url.toString()),
-        title: title?.replace(/\\s*\\|\\s*Royal Road\\s*$/i, "").trim() || "Untitled Royal Road fiction",
+        title: title?.replace(/\s*\|\s*Royal Road\s*$/i, "").trim() || "Untitled Royal Road fiction",
         author_name: author, description, published_at: published ? published.slice(0, 10) : null,
         tags, genre: tags[0] || null, publication_status: status,
         chapter_count: metrics.chapters, page_count: null,
