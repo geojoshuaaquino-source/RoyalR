@@ -44,3 +44,12 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: npm run collect
+
+      - name: Upload JSON dataset
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: royalroad-statistics-json
+          path: collector/output/*.json
+          if-no-files-found: ignore
+          retention-days: 14
