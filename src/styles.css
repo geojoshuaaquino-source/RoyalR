@@ -92,6 +92,16 @@
 }
 
 
+/* Random Latest Updates fetcher */
+.random-fetch-panel{margin-bottom:16px}
+.random-fetch-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:12px;align-items:end;margin-top:16px}
+.random-fetch-controls label{display:grid;gap:6px;color:#9eacbd;font-size:11px}
+.random-fetch-controls input{width:100%;min-width:0;height:40px;padding:0 10px;border:1px solid #344153;border-radius:7px;background:#111925;color:#e8edf3;font:inherit;font-size:13px}
+.random-fetch-controls small{color:#748397;font-size:10px}
+.random-fetch-summary{margin:13px 0 0;padding:10px 12px;border:1px solid #385344;border-radius:8px;background:#192a23;color:#b9e8c8;font-size:12px;line-height:1.5}
+@media(max-width:600px){.random-fetch-controls{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.random-fetch-controls label{min-width:0}.random-fetch-controls .primary{grid-column:1/-1;width:100%;min-height:43px}.random-fetch-controls input{min-height:42px;font-size:16px}}
+@media(max-width:380px){.random-fetch-controls{grid-template-columns:1fr}}
+
 /* Prevent the benchmark workspace and chart canvases from forcing page overflow. */
 #root,.app-shell,.main-area,.content{min-width:0;max-width:100%}
 .benchmark-explorer{width:100%;max-width:100%;min-width:0;overflow:clip}
