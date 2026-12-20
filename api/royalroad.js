@@ -73,12 +73,10 @@ function responseDiagnostics(response, body = "") {
 
 async function fetchRoyalRoadPage(targetUrl) {
   let browser;
-  let context;
+  let page;
   try {
     const launchArgs = [
       ...chromium.args,
-      "--ssl-version-min=tls1.3",
-      "--ssl-version-max=tls1.3",
       "--disable-dev-shm-usage",
       "--disable-background-networking",
       "--disable-extensions",
@@ -89,16 +87,15 @@ async function fetchRoyalRoadPage(targetUrl) {
       defaultViewport: chromium.defaultViewport,
       executablePath: await chromium.executablePath(),
       headless: chromium.headless,
-      protocolTimeout: 15000,
+      protocolTimeout: 60000,
     });
-    context = await browser.createBrowserContext();
-    const page = await context.newPage();
-    page.setDefaultNavigationTimeout(6000);
-    page.setDefaultTimeout(5000);
+    page = await browser.newPage();
+    page.setDefaultNavigationTimeout(15000);
+    page.setDefaultTimeout(10000);
     await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
     const response = await page.goto(targetUrl, {
       waitUntil: "domcontentloaded",
-      timeout: 6000,
+      timeout: 15000,
     });
     if (!response) throw new Error("Chromium received no main-document response.");
     const finalUrl = new URL(page.url());
@@ -114,7 +111,7 @@ async function fetchRoyalRoadPage(targetUrl) {
       finalUrl: finalUrl.toString(),
     };
   } finally {
-    if (context) await context.close().catch(() => {});
+    if (page) await page.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
   }
 }
