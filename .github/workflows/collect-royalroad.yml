@@ -32,6 +32,10 @@ jobs:
         working-directory: collector
         run: npm install
 
+      - name: Validate collector JavaScript syntax
+        working-directory: collector
+        run: node --check src/index.js
+
       - name: Install Playwright Chromium
         working-directory: collector
         run: npx playwright install --with-deps chromium
