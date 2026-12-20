@@ -19,7 +19,10 @@ Unavailable fields are stored as null and listed in `missing_fields`. The collec
    - `ROYALR_USER_ID`: the UUID of the authenticated RoyalR user who owns the collected records.
 2. Open **Actions → Collect Royal Road statistics → Run workflow**.
 3. Paste up to 25 Royal Road fiction URLs, one per line.
-4. Check the workflow logs and the RoyalR `ingestion_runs`, `ingestion_run_errors`, `novels`, and `metric_snapshots` tables.
+4. Open the completed workflow run and download the `royalroad-statistics-json` artifact. It contains the collected records and any per-URL errors.
+5. Check the RoyalR `ingestion_runs`, `ingestion_run_errors`, `novels`, and `metric_snapshots` tables.
+
+The JSON artifact is retained by GitHub Actions for 14 days. Each run accepts up to 25 URLs; for a 200-novel dataset, run eight batches and combine the resulting JSON files. The collector does not automatically combine separate runs.
 
 Each profile is saved as it is processed, so a later failure does not discard earlier successful records.
 
