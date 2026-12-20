@@ -180,14 +180,14 @@ export default async function handler(req, res) {
         const diagnostics = responseDiagnostics(response, html);
         console.info("RoyalR Latest Updates fetch blocked", { status: response.status, ...diagnostics });
         return res.status(200).json({ ok: false, status: response.status, diagnostics, error: response.status === 403
-          ? "Royal Road denied the Latest Updates request (HTTP 403). Royal Road denied the request."
+          ? "Request failed due to Cloudflare protection (HTTP 403)."
           : "Royal Road rate-limited the Latest Updates request (HTTP 429). Wait before trying again." });
       }
       if (!response.ok) return res.status(200).json({ ok: false, status: response.status, error: "Royal Road returned HTTP " + response.status + " for Latest Updates." });
       if (isChallengePage(response, html)) {
         const diagnostics = responseDiagnostics(response, html);
         console.info("RoyalR Latest Updates browser challenge detected", { status: response.status, ...diagnostics });
-        return res.status(200).json({ ok: false, status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. Royal Road returned an anti-bot challenge." });
+        return res.status(200).json({ ok: false, status: response.status, diagnostics, error: "Request failed due to Cloudflare protection." });
       }
       if (!html || /captcha|verify you are human|access denied/i.test(cleanText(html).slice(0, 1200))) {
         return res.status(200).json({ ok: false, error: "Royal Road did not return a readable Latest Updates page." });
@@ -226,7 +226,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: false, url: url.toString(), status: response.status, diagnostics,
         error: response.status === 403
-          ? "Royal Road denied this request (HTTP 403). "
+          ? "Request failed due to Cloudflare protection (HTTP 403)."
           : "Royal Road rate-limited this request (HTTP 429). Wait before trying again.",
       });
     }
@@ -234,7 +234,7 @@ export default async function handler(req, res) {
     if (isChallengePage(response, html)) {
       const diagnostics = responseDiagnostics(response, html);
       console.info("RoyalR fiction browser challenge detected", { status: response.status, url: url.toString(), ...diagnostics });
-      return res.status(200).json({ ok: false, url: url.toString(), status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. " });
+      return res.status(200).json({ ok: false, url: url.toString(), status: response.status, diagnostics, error: "Request failed due to Cloudflare protection." });
     }
     if (!html || /captcha|verify you are human|access denied/i.test(cleanText(html).slice(0, 1200))) {
       return res.status(200).json({ ok: false, url: url.toString(), error: "Royal Road did not return a readable fiction page." });
