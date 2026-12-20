@@ -401,8 +401,8 @@ export default function App() {
     const wanted = Math.max(1, Math.min(100, Math.floor(Number(randomQuantity) || 1)))
     setRandomBusy(true); setImportError(''); setRandomSummary(''); setNotice('')
     try {
-      const knownIds = new Set(novels.map(n => n.fiction_url.match(/\/fiction\/(\d+)/i)?.[1]).filter(Boolean))
-      const queuedIds = new Set(scrapeInput.split(/[\s,]+/).map(value => value.match(/\/fiction\/(\d+)/i)?.[1]).filter(Boolean))
+      const knownIds = new Set(novels.map(n => n.fiction_url.match(/\/fiction\/(\d+)/i)?.[1]).filter((id): id is string => Boolean(id)))
+      const queuedIds = new Set(scrapeInput.split(/[\s,]+/).map(value => value.match(/\/fiction\/(\d+)/i)?.[1]).filter((id): id is string => Boolean(id)))
       const candidates = new Map<string, { url: string; title: string | null }>()
       for (let page = 1; page <= pageLimit; page++) {
         const response = await fetch('/api/royalroad', {
