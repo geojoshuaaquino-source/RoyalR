@@ -414,23 +414,6 @@ export default function App() {
     }
   }
 
-  async function runTlsHttpDiagnostic() {
-    if (!session?.access_token || tlsBusy) return
-    setTlsBusy(true); setTlsDiagnostic(null); setImportError('')
-    try {
-      const response = await fetch('/api/royalroad', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + session.access_token },
-        body: JSON.stringify({ mode: 'diagnose_tls_http' }),
-      })
-      setTlsDiagnostic(await response.json())
-    } catch (error) {
-      setTlsDiagnostic({ ok: false, error: error instanceof Error ? error.message : 'TLS-configured HTTP test failed.' })
-    } finally {
-      setTlsBusy(false)
-    }
-  }
-
   async function fetchRandomNovels() {
     if (!session?.access_token || randomBusy || discoverBusy || scrapeBusy) return
     const pageLimit = Math.max(1, Math.min(20, Math.floor(Number(randomPages) || 1)))
@@ -646,7 +629,6 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <div className="brand"><div className="brand-mark"><BookOpen size={19}/></div><div><b>Royal Road</b><small>ANALYTICS</small></div></div>
       <div className="workspace-label">WORKSPACE</div>
       <nav>{nav.map(item => <button key={item.id} className={tab === item.id ? 'nav-item active' : 'nav-item'} onClick={() => setTab(item.id)}><item.icon size={17}/>{item.label}{item.id === 'watchlist' && <span className="nav-count">{watchIds.length}</span>}</button>)}</nav>
       <div className="sidebar-bottom"><div className="secure"><ShieldCheck size={15}/><span>Private workspace</span></div><button className="nav-item" onClick={signOut}><LogOut size={17}/>Sign out</button></div>
@@ -729,11 +711,9 @@ export default function App() {
                 <ul className="scrape-checklist"><li>Fiction title and author, when available</li><li>Publication date, genre and chapter data</li><li>Visible views, followers, favorites and rating</li><li>Timestamped snapshots for historical comparison</li></ul>
               </div>
               <div className="panel scrape-warning">
-                <h2><ShieldCheck size={17}/> Access diagnostics</h2>
-                <p>Inspect the TLS connection, certificate, negotiated protocol and Royal Road HTTP response. Diagnostic only: no browser fingerprint spoofing or challenge bypass.</p>
-                <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsDiagnostic()}>{tlsBusy ? 'Testing TLS connection…' : 'Run TLS diagnostics'}</button>
-                <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsHttpDiagnostic()}>{tlsBusy ? 'Testing…' : 'Test TLS 1.3 scraper request'}</button>
-                {tlsDiagnostic && <pre className="tls-diagnostic">{JSON.stringify(tlsDiagnostic, null, 2)}</pre>}
+                <h2>TLS 1.3 test</h2>
+                <button className="secondary full" disabled={tlsBusy || scrapeBusy} onClick={() => void runTlsDiagnostic()}>{tlsBusy ? 'Testing…' : 'Test scraper'}</button>
+                {tlsDiagnostic && <pre className="tls-diagnostic">{JSON.stringify(tlsDiagnostic)}</pre>}
               </div>
               <div className="panel">
                 <h2>Manual data import</h2><p className="muted">If Royal Road blocks collection, use the existing CSV importer with data you have gathered yourself.</p>
