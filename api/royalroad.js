@@ -1,7 +1,47 @@
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
+import tls from "node:tls";
 
 const allowedHost = (hostname) => hostname === "royalroad.com" || hostname === "www.royalroad.com";
+
+
+async function probeRoyalRoadTls() {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({
+      host: "www.royalroad.com",
+      port: 443,
+      servername: "www.royalroad.com",
+      ALPNProtocols: ["h2", "http/1.1"],
+      timeout: 8000,
+    });
+    const finish = (fn, value) => {
+      socket.destroy();
+      fn(value);
+    };
+    socket.once("secureConnect", () => {
+      const cert = socket.getPeerCertificate();
+      finish(resolve, {
+        host: "www.royalroad.com",
+        port: 443,
+        tls_version: socket.getProtocol(),
+        cipher: socket.getCipher()?.name || null,
+        alpn: socket.alpnProtocol || null,
+        authorized: socket.authorized,
+        authorization_error: socket.authorizationError || null,
+        certificate: cert && Object.keys(cert).length ? {
+          subject: cert.subject || null,
+          issuer: cert.issuer || null,
+          valid_from: cert.valid_from || null,
+          valid_to: cert.valid_to || null,
+          fingerprint_sha256: cert.fingerprint256 || null,
+        } : null,
+        note: "This reports negotiated TLS properties. It is not a JA3/JA4 ClientHello fingerprint; Vercel's serverless runtime does not expose the outbound ClientHello packet.",
+      });
+    });
+    socket.once("timeout", () => finish(reject, new Error("TLS handshake timed out after 8 seconds.")));
+    socket.once("error", error => finish(reject, error));
+  });
+}
 
 async function fetchApiSh(path, params) {
   const key = process.env.APISH_API_KEY;
@@ -196,6 +236,27 @@ export default async function handler(req, res) {
     if (!authCheck.ok) return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
   } catch {
     return res.status(503).json({ error: "Could not verify your session with Supabase." });
+  }
+
+  if (req.body?.mode === "diagnose_tls") {
+    try {
+      const tls = await probeRoyalRoadTls();
+      let http = null;
+      try {
+        const response = await fetchRoyalRoadPage("https://www.royalroad.com/fictions/latest-updates");
+        http = {
+          status: response.status,
+          final_url: response.finalUrl,
+          diagnostics: responseDiagnostics(response, response.html),
+          challenge_detected: isChallengePage(response, response.html),
+        };
+      } catch (error) {
+        http = { error: error?.message || "Browser request failed." };
+      }
+      return res.status(200).json({ ok: true, tls, http, diagnostic_scope: "TLS negotiation and HTTP response only; no CAPTCHA solving, fingerprint spoofing, or challenge bypass." });
+    } catch (error) {
+      return res.status(200).json({ ok: false, error: "TLS diagnostic failed: " + (error?.message || "unknown error") });
+    }
   }
 
   if (req.body?.mode === "discover_latest_updates") {
