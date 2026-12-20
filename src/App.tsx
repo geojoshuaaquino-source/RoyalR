@@ -401,8 +401,8 @@ export default function App() {
     const wanted = Math.max(1, Math.min(100, Math.floor(Number(randomQuantity) || 1)))
     setRandomBusy(true); setImportError(''); setRandomSummary(''); setNotice('')
     try {
-      const knownIds = new Set(novels.map(n => n.fiction_url.match(/\\/fiction\\/(\\d+)/i)?.[1]).filter(Boolean))
-      const queuedIds = new Set(scrapeInput.split(/[\\s,]+/).map(value => value.match(/\\/fiction\\/(\\d+)/i)?.[1]).filter(Boolean))
+      const knownIds = new Set(novels.map(n => n.fiction_url.match(/\/fiction\/(\d+)/i)?.[1]).filter(Boolean))
+      const queuedIds = new Set(scrapeInput.split(/[\s,]+/).map(value => value.match(/\/fiction\/(\d+)/i)?.[1]).filter(Boolean))
       const candidates = new Map<string, { url: string; title: string | null }>()
       for (let page = 1; page <= pageLimit; page++) {
         const response = await fetch('/api/royalroad', {
@@ -413,7 +413,7 @@ export default function App() {
         const result = await response.json()
         if (!response.ok || !result.ok) throw new Error(result.error || ('Could not read Latest Updates page ' + page + '.'))
         for (const item of result.fictions || []) {
-          const id = String(item.url || '').match(/\\/fiction\\/(\\d+)/i)?.[1]
+          const id = String(item.url || '').match(/\/fiction\/(\d+)/i)?.[1]
           if (!id || knownIds.has(id) || queuedIds.has(id)) continue
           candidates.set(id, item)
         }
@@ -429,7 +429,7 @@ export default function App() {
         setRandomSummary('No new candidates found across ' + pageLimit + ' Latest Updates page(s). Your catalogue and current queue were excluded.')
       } else {
         const urls = selected.map(item => item.url)
-        setScrapeInput(old => [...new Set([...old.split(/[\\s,]+/).filter(Boolean), ...urls])].join('\\n'))
+        setScrapeInput(old => [...new Set([...old.split(/[\s,]+/).filter(Boolean), ...urls])].join('\n'))
         setRandomSummary('Selected ' + selected.length + ' random novel(s) from ' + pool.length + ' eligible candidates across ' + pageLimit + ' page(s).' + (selected.length < wanted ? ' Only ' + selected.length + ' eligible novels were available, fewer than the requested ' + wanted + '.' : ''))
         setNotice('Random selection added to the collection queue. Review it, then start collection.')
       }
