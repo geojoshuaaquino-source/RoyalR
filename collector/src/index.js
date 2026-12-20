@@ -174,7 +174,6 @@ try {
         favorites: metrics.favorites,
         rating: metrics.rating,
         rating_count: metrics.rating_count,
-        review_count: null,
         pages: metrics.pages,
         chapters: metrics.chapters,
       };
