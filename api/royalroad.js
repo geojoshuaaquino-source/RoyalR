@@ -163,7 +163,7 @@ export default async function handler(req, res) {
         console.info("RoyalR Latest Updates fetch blocked", { status: response.status, ...diagnostics });
         return res.status(200).json({ ok: false, status: response.status, diagnostics, error: response.status === 403
           ? "Royal Road denied the Latest Updates request (HTTP 403). Royal Road denied the request."
-          : "Royal Road rate-limited the Latest Updates request (HTTP 429). Wait before trying again or configure APISH_API_KEY." });
+          : "Royal Road rate-limited the Latest Updates request (HTTP 429). Wait before trying again." });
       }
       if (!response.ok) return res.status(200).json({ ok: false, status: response.status, error: "Royal Road returned HTTP " + response.status + " for Latest Updates." });
       if (isChallengePage(response, html)) {
@@ -208,7 +208,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         ok: false, url: url.toString(), status: response.status, diagnostics,
         error: response.status === 403
-          ? "Royal Road denied this request (HTTP 403). Configure APISH_API_KEY to use the supported alternate data provider."
+          ? "Royal Road denied this request (HTTP 403). "
           : "Royal Road rate-limited this request (HTTP 429). Wait before trying again or configure APISH_API_KEY.",
       });
     }
@@ -216,7 +216,7 @@ export default async function handler(req, res) {
     if (isChallengePage(response, html)) {
       const diagnostics = responseDiagnostics(response, html);
       console.info("RoyalR fiction browser challenge detected", { status: response.status, url: url.toString(), ...diagnostics });
-      return res.status(200).json({ ok: false, url: url.toString(), status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. Configure APISH_API_KEY for the alternate provider." });
+      return res.status(200).json({ ok: false, url: url.toString(), status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. " });
     }
     if (!html || /captcha|verify you are human|access denied/i.test(cleanText(html).slice(0, 1200))) {
       return res.status(200).json({ ok: false, url: url.toString(), error: "Royal Road did not return a readable fiction page." });
