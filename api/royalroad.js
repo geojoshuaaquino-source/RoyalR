@@ -1,6 +1,7 @@
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
 import tls from "node:tls";
+import https from "node:https";
 
 const allowedHost = (hostname) => hostname === "royalroad.com" || hostname === "www.royalroad.com";
 
@@ -40,6 +41,45 @@ async function probeRoyalRoadTls() {
     });
     socket.once("timeout", () => finish(reject, new Error("TLS handshake timed out after 8 seconds.")));
     socket.once("error", error => finish(reject, error));
+  });
+}
+
+
+async function probeRoyalRoadHttpTls(targetUrl) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(targetUrl, {
+      minVersion: "TLSv1.3",
+      maxVersion: "TLSv1.3",
+      ALPNProtocols: ["http/1.1"],
+      timeout: 12000,
+      headers: {
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "User-Agent": "RoyalR diagnostics (TLS compatibility test)",
+      },
+    }, response => {
+      const chunks = [];
+      response.on("data", chunk => chunks.push(chunk));
+      response.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        const headers = {
+          get: name => response.headers[String(name).toLowerCase()] || null,
+        };
+        resolve({
+          status: response.statusCode || null,
+          http_version: response.httpVersion || null,
+          tls_version: response.socket.getProtocol(),
+          cipher: response.socket.getCipher()?.name || null,
+          alpn: response.socket.alpnProtocol || null,
+          authorized: response.socket.authorized,
+          final_url: targetUrl,
+          diagnostics: responseDiagnostics({ status: response.statusCode, headers }, body),
+          challenge_detected: isChallengePage({ headers }, body),
+        });
+      });
+    });
+    request.once("timeout", () => request.destroy(new Error("TLS-configured HTTP request timed out after 12 seconds.")));
+    request.once("error", reject);
   });
 }
 
@@ -236,6 +276,20 @@ export default async function handler(req, res) {
     if (!authCheck.ok) return res.status(401).json({ error: "Your session is invalid or expired. Sign in again." });
   } catch {
     return res.status(503).json({ error: "Could not verify your session with Supabase." });
+  }
+
+  if (req.body?.mode === "diagnose_tls_http") {
+    try {
+      const result = await probeRoyalRoadHttpTls("https://www.royalroad.com/fictions/latest-updates");
+      return res.status(200).json({
+        ok: true,
+        test: "Node HTTPS request explicitly constrained to TLS 1.3 and HTTP/1.1",
+        result,
+        note: "This is a compatibility comparison, not a browser impersonation or challenge bypass. The production scraper still uses Chromium and its own TLS stack.",
+      });
+    } catch (error) {
+      return res.status(200).json({ ok: false, error: error?.message || "TLS-configured HTTP test failed." });
+    }
   }
 
   if (req.body?.mode === "diagnose_tls") {
