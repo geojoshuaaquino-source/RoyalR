@@ -92,6 +92,7 @@ async function fetchRoyalRoadPage(targetUrl) {
     const html = await page.content();
     return {
       status: response.status(),
+      ok: response.ok(),
       tls_version: response.securityDetails()?.protocol() || null,
       headers: { get: name => headers[String(name).toLowerCase()] || null },
       html,
@@ -209,7 +210,7 @@ export default async function handler(req, res) {
         ok: false, url: url.toString(), status: response.status, diagnostics,
         error: response.status === 403
           ? "Royal Road denied this request (HTTP 403). "
-          : "Royal Road rate-limited this request (HTTP 429). Wait before trying again or configure APISH_API_KEY.",
+          : "Royal Road rate-limited this request (HTTP 429). Wait before trying again.",
       });
     }
     if (!response.ok) return res.status(200).json({ ok: false, url: url.toString(), status: response.status, error: "Royal Road returned HTTP " + response.status + "." });
