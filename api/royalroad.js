@@ -73,21 +73,36 @@ function responseDiagnostics(response, body = "") {
 
 async function fetchRoyalRoadPage(targetUrl) {
   let browser;
+  let context;
   try {
+    const launchArgs = [
+      ...chromium.args,
+      "--ssl-version-min=tls1.3",
+      "--ssl-version-max=tls1.3",
+      "--disable-dev-shm-usage",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--no-first-run",
+    ];
     browser = await puppeteer.launch({
-      args: [...chromium.args, "--ssl-version-min=tls1.3", "--ssl-version-max=tls1.3"],
+      args: launchArgs,
       defaultViewport: chromium.defaultViewport,
       executablePath: await chromium.executablePath(),
       headless: chromium.headless,
+      protocolTimeout: 15000,
     });
-    const page = await browser.newPage();
+    context = await browser.createBrowserContext();
+    const page = await context.newPage();
     page.setDefaultNavigationTimeout(6000);
+    page.setDefaultTimeout(5000);
     await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
     const response = await page.goto(targetUrl, {
       waitUntil: "domcontentloaded",
       timeout: 6000,
     });
     if (!response) throw new Error("Chromium received no main-document response.");
+    const finalUrl = new URL(page.url());
+    if (!allowedHost(finalUrl.hostname)) throw new Error("Royal Road redirected the browser outside the allowed domain.");
     const headers = response.headers();
     const html = await page.content();
     return {
@@ -96,9 +111,10 @@ async function fetchRoyalRoadPage(targetUrl) {
       tls_version: response.securityDetails()?.protocol() || null,
       headers: { get: name => headers[String(name).toLowerCase()] || null },
       html,
-      finalUrl: page.url(),
+      finalUrl: finalUrl.toString(),
     };
   } finally {
+    if (context) await context.close().catch(() => {});
     if (browser) await browser.close().catch(() => {});
   }
 }
@@ -143,6 +159,7 @@ export default async function handler(req, res) {
         ok: true,
         status: result.status,
         tls_version: result.tls_version,
+        final_url: result.finalUrl,
         challenge: isChallengePage(result, result.html),
         protection: responseDiagnostics(result, result.html).protection,
       });
