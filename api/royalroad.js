@@ -1,152 +1,8 @@
 import chromium from "@sparticuz/chromium";
 import puppeteer from "puppeteer-core";
-import tls from "node:tls";
-import https from "node:https";
 
 const allowedHost = (hostname) => hostname === "royalroad.com" || hostname === "www.royalroad.com";
 
-
-async function probeRoyalRoadTls() {
-  return new Promise((resolve, reject) => {
-    const socket = tls.connect({
-      host: "www.royalroad.com",
-      port: 443,
-      servername: "www.royalroad.com",
-      ALPNProtocols: ["h2", "http/1.1"],
-      timeout: 8000,
-    });
-    const finish = (fn, value) => {
-      socket.destroy();
-      fn(value);
-    };
-    socket.once("secureConnect", () => {
-      const cert = socket.getPeerCertificate();
-      finish(resolve, {
-        host: "www.royalroad.com",
-        port: 443,
-        tls_version: socket.getProtocol(),
-        cipher: socket.getCipher()?.name || null,
-        alpn: socket.alpnProtocol || null,
-        authorized: socket.authorized,
-        authorization_error: socket.authorizationError || null,
-        certificate: cert && Object.keys(cert).length ? {
-          subject: cert.subject || null,
-          issuer: cert.issuer || null,
-          valid_from: cert.valid_from || null,
-          valid_to: cert.valid_to || null,
-          fingerprint_sha256: cert.fingerprint256 || null,
-        } : null,
-        note: "This reports negotiated TLS properties. It is not a JA3/JA4 ClientHello fingerprint; Vercel's serverless runtime does not expose the outbound ClientHello packet.",
-      });
-    });
-    socket.once("timeout", () => finish(reject, new Error("TLS handshake timed out after 8 seconds.")));
-    socket.once("error", error => finish(reject, error));
-  });
-}
-
-
-async function probeRoyalRoadHttpTls(targetUrl) {
-  return new Promise((resolve, reject) => {
-    const request = https.get(targetUrl, {
-      minVersion: "TLSv1.3",
-      maxVersion: "TLSv1.3",
-      ALPNProtocols: ["http/1.1"],
-      timeout: 12000,
-      headers: {
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "User-Agent": "RoyalR diagnostics (TLS compatibility test)",
-      },
-    }, response => {
-      const chunks = [];
-      response.on("data", chunk => chunks.push(chunk));
-      response.on("end", () => {
-        const body = Buffer.concat(chunks).toString("utf8");
-        const headers = {
-          get: name => response.headers[String(name).toLowerCase()] || null,
-        };
-        resolve({
-          status: response.statusCode || null,
-          http_version: response.httpVersion || null,
-          tls_version: response.socket.getProtocol(),
-          cipher: response.socket.getCipher()?.name || null,
-          alpn: response.socket.alpnProtocol || null,
-          authorized: response.socket.authorized,
-          final_url: targetUrl,
-          diagnostics: responseDiagnostics({ status: response.statusCode, headers }, body),
-          challenge_detected: isChallengePage({ headers }, body),
-        });
-      });
-    });
-    request.once("timeout", () => request.destroy(new Error("TLS-configured HTTP request timed out after 12 seconds.")));
-    request.once("error", reject);
-  });
-}
-
-async function fetchApiSh(path, params) {
-  const key = process.env.APISH_API_KEY;
-  if (!key) throw new Error("APISH_API_KEY is not configured.");
-  const endpoint = new URL("https://api.api.sh/royalroad/v1/" + path);
-  for (const [name, value] of Object.entries(params)) endpoint.searchParams.set(name, String(value));
-  const response = await fetch(endpoint, {
-    headers: { "x-api-key": key, "Accept": "application/json" },
-    signal: AbortSignal.timeout(25000),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.success === false) {
-    const error = data.error || ("API.SH returned HTTP " + response.status);
-    const err = new Error(error);
-    err.status = response.status;
-    throw err;
-  }
-  return data;
-}
-
-function mapApiShFiction(data, url) {
-  const stats = data.stats || {};
-  const scores = data.scores || {};
-  const tags = Array.isArray(data.tags) ? data.tags.map(tag => typeof tag === "string" ? tag : tag?.name).filter(Boolean) : [];
-  const id = String(data.id || fictionId(url) || "");
-  const canonical = data.canonical_url || data.url || url;
-  const metrics = {
-    views: stats.total_views ?? null,
-    followers: stats.followers ?? null,
-    favorites: stats.favorites ?? null,
-    rating: scores.overall ?? null,
-    rating_count: stats.ratings ?? null,
-    review_count: data.reviews_count ?? null,
-    chapters: data.chapter_count ?? (Array.isArray(data.chapters) ? data.chapters.length : null),
-    pages: stats.pages ?? null,
-    average_views: stats.average_views ?? null,
-    raw_data: {
-      word_count: stats.words ?? null,
-      overall_score: scores.overall ?? null,
-      style_score: scores.style ?? null,
-      story_score: scores.story ?? null,
-      grammar_score: scores.grammar ?? null,
-      character_score: scores.character ?? null,
-    },
-  };
-  const hasMetrics = Object.entries(metrics).some(([key, value]) => key !== "raw_data" && value !== null);
-  return {
-    ok: true,
-    novel: {
-      fiction_url: canonical,
-      source_id: id,
-      title: data.title || "Untitled Royal Road fiction",
-      author_name: data.author?.name || null,
-      description: data.description || null,
-      published_at: data.first_chapter?.date ? String(data.first_chapter.date).slice(0, 10) : null,
-      tags,
-      genre: tags[0] || null,
-      publication_status: data.status || null,
-      chapter_count: metrics.chapters,
-      page_count: metrics.pages,
-    },
-    metrics: hasMetrics ? metrics : null,
-    note: hasMetrics ? null : "API.SH returned fiction metadata but no supported metrics.",
-  };
-}
 
 function decode(value = "") {
   return value
@@ -219,7 +75,7 @@ async function fetchRoyalRoadPage(targetUrl) {
   let browser;
   try {
     browser = await puppeteer.launch({
-      args: chromium.args,
+      args: [...chromium.args, "--ssl-version-min=tls1.3", "--ssl-version-max=tls1.3"],
       defaultViewport: chromium.defaultViewport,
       executablePath: await chromium.executablePath(),
       headless: chromium.headless,
@@ -236,6 +92,7 @@ async function fetchRoyalRoadPage(targetUrl) {
     const html = await page.content();
     return {
       status: response.status(),
+      tls_version: response.securityDetails()?.protocol() || null,
       headers: { get: name => headers[String(name).toLowerCase()] || null },
       html,
       finalUrl: page.url(),
@@ -278,57 +135,24 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: "Could not verify your session with Supabase." });
   }
 
-  if (req.body?.mode === "diagnose_tls_http") {
-    try {
-      const result = await probeRoyalRoadHttpTls("https://www.royalroad.com/fictions/latest-updates");
-      return res.status(200).json({
-        ok: true,
-        test: "Node HTTPS request explicitly constrained to TLS 1.3 and HTTP/1.1",
-        result,
-        note: "This is a compatibility comparison, not a browser impersonation or challenge bypass. The production scraper still uses Chromium and its own TLS stack.",
-      });
-    } catch (error) {
-      return res.status(200).json({ ok: false, error: error?.message || "TLS-configured HTTP test failed." });
-    }
-  }
-
   if (req.body?.mode === "diagnose_tls") {
     try {
-      const tls = await probeRoyalRoadTls();
-      let http = null;
-      try {
-        const response = await fetchRoyalRoadPage("https://www.royalroad.com/fictions/latest-updates");
-        http = {
-          status: response.status,
-          final_url: response.finalUrl,
-          diagnostics: responseDiagnostics(response, response.html),
-          challenge_detected: isChallengePage(response, response.html),
-        };
-      } catch (error) {
-        http = { error: error?.message || "Browser request failed." };
-      }
-      return res.status(200).json({ ok: true, tls, http, diagnostic_scope: "TLS negotiation and HTTP response only; no CAPTCHA solving, fingerprint spoofing, or challenge bypass." });
+      const result = await fetchRoyalRoadPage("https://www.royalroad.com/fictions/latest-updates");
+      return res.status(200).json({
+        ok: true,
+        status: result.status,
+        tls_version: result.tls_version,
+        challenge: isChallengePage(result, result.html),
+        protection: responseDiagnostics(result, result.html).protection,
+      });
     } catch (error) {
-      return res.status(200).json({ ok: false, error: "TLS diagnostic failed: " + (error?.message || "unknown error") });
+      return res.status(200).json({ ok: false, error: error?.message || "Scraper test failed." });
     }
   }
 
   if (req.body?.mode === "discover_latest_updates") {
     const requestedPage = Number(req.body?.page || 1);
     const page = Number.isInteger(requestedPage) ? Math.min(20, Math.max(1, requestedPage)) : 1;
-    if (process.env.APISH_API_KEY) {
-      try {
-        const data = await fetchApiSh("list", { list: "latest-updates", page });
-        const fictions = (data.fictions || []).map(item => ({
-          url: item.url || (item.id ? "https://www.royalroad.com/fiction/" + item.id : null),
-          title: item.title || null,
-        })).filter(item => item.url);
-        return res.status(200).json({ ok: true, page, source_url: "API.SH Royal Road latest-updates", fictions, provider: "api.sh", credits_used: data.credits_used ?? null });
-      } catch (error) {
-        console.error("API.SH Latest Updates error", error);
-        return res.status(502).json({ ok: false, error: "The alternate Royal Road data provider failed: " + (error?.message || "unknown error") });
-      }
-    }
     const latestUrl = new URL("https://www.royalroad.com/fictions/latest-updates");
     if (page > 1) latestUrl.searchParams.set("page", String(page));
     try {
@@ -338,14 +162,14 @@ export default async function handler(req, res) {
         const diagnostics = responseDiagnostics(response, html);
         console.info("RoyalR Latest Updates fetch blocked", { status: response.status, ...diagnostics });
         return res.status(200).json({ ok: false, status: response.status, diagnostics, error: response.status === 403
-          ? "Royal Road denied the Latest Updates request (HTTP 403). Configure APISH_API_KEY to use the supported alternate data provider."
+          ? "Royal Road denied the Latest Updates request (HTTP 403). Royal Road denied the request."
           : "Royal Road rate-limited the Latest Updates request (HTTP 429). Wait before trying again or configure APISH_API_KEY." });
       }
       if (!response.ok) return res.status(200).json({ ok: false, status: response.status, error: "Royal Road returned HTTP " + response.status + " for Latest Updates." });
       if (isChallengePage(response, html)) {
         const diagnostics = responseDiagnostics(response, html);
         console.info("RoyalR Latest Updates browser challenge detected", { status: response.status, ...diagnostics });
-        return res.status(200).json({ ok: false, status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. Configure APISH_API_KEY for the alternate provider." });
+        return res.status(200).json({ ok: false, status: response.status, diagnostics, error: "Royal Road returned an anti-bot challenge. Royal Road returned an anti-bot challenge." });
       }
       if (!html || /captcha|verify you are human|access denied/i.test(cleanText(html).slice(0, 1200))) {
         return res.status(200).json({ ok: false, error: "Royal Road did not return a readable Latest Updates page." });
@@ -375,15 +199,6 @@ export default async function handler(req, res) {
   }
   url.search = "";
   url.hash = "";
-  if (process.env.APISH_API_KEY) {
-    try {
-      const data = await fetchApiSh("fiction", { id: fictionId(url.toString()) });
-      return res.status(200).json(mapApiShFiction(data, url.toString()));
-    } catch (error) {
-      console.error("API.SH fiction lookup error", error);
-      return res.status(502).json({ ok: false, url: url.toString(), error: "Alternate Royal Road data provider failed: " + (error?.message || "unknown error") });
-    }
-  }
   try {
     const response = await fetchRoyalRoadPage(url.toString());
     const html = response.html;
